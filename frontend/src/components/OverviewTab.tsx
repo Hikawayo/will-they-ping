@@ -6,6 +6,7 @@ import {
   getPreviousDateStr,
   type PredictionResult,
 } from "../lib/algorithm";
+import { getDayInfo, getPreviousWorkday } from "../lib/workday";
 import type {
   DailyRecord,
   OvertimeStatus,
@@ -48,19 +49,24 @@ export function OverviewTab({
   const todayStr = formatLocalDate(new Date());
   const yesterdayStr = getPreviousDateStr(todayStr);
 
-  const hasYesterday = records.some((r) => r.date === yesterdayStr);
+  const todayInfo = getDayInfo(todayStr, config.skipRestDays);
+  const prevWorkday = getPreviousWorkday(todayStr, config.skipRestDays);
+  const isPrevYesterday = prevWorkday.date === yesterdayStr;
+
+  const hasPrevWorkday = records.some((r) => r.date === prevWorkday.date);
   const untaggedPing = records.find((r) => r.pingLevel > 0 && !r.urgency);
 
+  const defaultFormDate = todayInfo.isWorkday ? todayStr : prevWorkday.date;
   const [showForm, setShowForm] = useState(false);
-  const [date, setDate] = useState(todayStr);
+  const [date, setDate] = useState(defaultFormDate);
   const [overtime, setOvertime] = useState<OvertimeStatus>("on_time");
   const [pingLevel, setPingLevel] = useState<PingLevel>(0);
   const [urgency, setUrgency] = useState<UrgencyTag | undefined>(undefined);
   const [justSaved, setJustSaved] = useState("");
 
-  function handleQuickYesterdaySafe() {
-    onSaveRecord({ date: yesterdayStr, overtime: "on_time", pingLevel: 0 });
-    setJustSaved(`已记录 ${yesterdayStr} 准点且平安`);
+  function handleQuickPrevWorkdaySafe() {
+    onSaveRecord({ date: prevWorkday.date, overtime: "on_time", pingLevel: 0 });
+    setJustSaved(`已记录 ${prevWorkday.date} 准点且平安`);
     setTimeout(() => setJustSaved(""), 2600);
   }
 
@@ -78,8 +84,9 @@ export function OverviewTab({
     setTimeout(() => setJustSaved(""), 2600);
   }
 
-  const pillClass =
-    prediction.tonightPercent < 10
+  const pillClass = !todayInfo.isWorkday
+    ? "status-pill"
+    : prediction.tonightPercent < 10
       ? "status-pill"
       : prediction.tonightPercent <= 30
         ? "status-pill warn"
@@ -88,25 +95,40 @@ export function OverviewTab({
   const showFixedDayGuide =
     records.length > 0 && !config.fixedOnTimeEnabled && !config.dismissedFixedDayBanner;
 
+  const heroTitle = !todayInfo.isWorkday
+    ? `今日休息 · ${todayInfo.label}`
+    : todayInfo.kind === "makeup_workday"
+      ? "今晚有人找我的概率 · 调休补班"
+      : prediction.isTodayFixedOnTimeDay
+        ? "今晚有人找我的概率 · 固定准点日"
+        : "今晚有人找我的概率";
+
+  const prevWorkdayLabel = isPrevYesterday
+    ? `昨晚（${prevWorkday.date}）`
+    : `上个工作日（${prevWorkday.date} ${prevWorkday.weekdayLabel}）`;
+
   return (
     <div className="stack-md">
       {/* Primary Probability Hero Card (selective asymmetric corner + 2px border) */}
       <section className="hero-card">
         <div className="hero-top">
           <div>
-            <div className="hero-label">
-              今晚有人找我的概率{prediction.isTodayFixedOnTimeDay ? " · 固定准点日" : ""}
-            </div>
+            <div className="hero-label">{heroTitle}</div>
             <div className="hero-prob-row">
-              <span className="hero-prob num">{formatPercent(prediction.tonightPercent)}</span>
-              <span className={pillClass}>{prediction.statusLabel}</span>
+              <span className="hero-prob num">
+                {todayInfo.isWorkday ? formatPercent(prediction.tonightPercent) : "安心休息"}
+              </span>
+              <span className={pillClass}>
+                {todayInfo.isWorkday ? prediction.statusLabel : todayInfo.label}
+              </span>
             </div>
           </div>
         </div>
 
         <div className="hero-subline num">
           <span>
-            今晚有人找：<strong>{formatPercent(prediction.tonightPercent)}</strong>
+            {todayInfo.isWorkday ? "今晚有人找：" : "下个工作日参考："}
+            <strong>{formatPercent(prediction.tonightPercent)}</strong>
           </span>
           <span className="hero-divider">|</span>
           <span>
@@ -122,16 +144,16 @@ export function OverviewTab({
             type="button"
             className="btn-cta"
             onClick={() => {
-              setDate(todayStr);
+              setDate(defaultFormDate);
               setShowForm((prev) => !prev);
             }}
           >
             {showForm ? "收起打卡" : "记一笔"}
           </button>
-          {!hasYesterday && (
-            <button type="button" className="btn-secondary" onClick={handleQuickYesterdaySafe}>
+          {!hasPrevWorkday && (
+            <button type="button" className="btn-secondary" onClick={handleQuickPrevWorkdaySafe}>
               <Check size={15} />
-              昨晚准点且平安
+              {isPrevYesterday ? "昨晚准点且平安" : `${prevWorkday.weekdayLabel}准点且平安`}
             </button>
           )}
         </div>
@@ -139,19 +161,19 @@ export function OverviewTab({
 
       {justSaved && <div className="notice-ok">{justSaved}</div>}
 
-      {/* 3-second next-day quick confirm card */}
-      {!hasYesterday && !showForm && (
+      {/* 3-second previous-workday quick confirm card (skips weekends & statutory holidays) */}
+      {!hasPrevWorkday && !showForm && (
         <section className="quick-card">
-          <span className="quick-card-text">昨晚（{yesterdayStr}）准点下班且平安无事？</span>
+          <span className="quick-card-text">{prevWorkdayLabel}准点下班且平安无事？</span>
           <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" className="btn-secondary" onClick={handleQuickYesterdaySafe}>
+            <button type="button" className="btn-secondary" onClick={handleQuickPrevWorkdaySafe}>
               一键确认
             </button>
             <button
               type="button"
               className="btn-ghost"
               onClick={() => {
-                setDate(yesterdayStr);
+                setDate(prevWorkday.date);
                 setShowForm(true);
               }}
             >

@@ -85,23 +85,6 @@ export function App() {
       .catch(() => {});
   }, []);
 
-  // Attempt seamless reverse-proxy SSO login if unauthenticated
-  useEffect(() => {
-    if (session || guestMode) return;
-    let cancelled = false;
-    api
-      .ssoLogin()
-      .then((s) => {
-        if (cancelled) return;
-        saveSession(s);
-        setSession(s);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [session, guestMode]);
-
   // Load user data when authenticated
   useEffect(() => {
     if (!session) return;

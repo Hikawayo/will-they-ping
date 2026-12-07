@@ -142,6 +142,24 @@ export function SettingsTab({
       {message && <div className="notice-ok">{message}</div>}
       {error && <div className="notice-error">{error}</div>}
 
+      {/* Workday & CN Holiday Recognition */}
+      <section className="panel" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+        <div>
+          <h2 className="section-title" style={{ margin: 0 }}>节假日与周末识别</h2>
+          <div style={{ fontSize: 13, color: "var(--ink-muted)", marginTop: 4 }}>
+            自动跳过周末与中国大陆法定节假日（含 2026–2027 调休补班）
+          </div>
+        </div>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, cursor: "pointer", flexShrink: 0 }}>
+          <input
+            type="checkbox"
+            checked={config.skipRestDays}
+            onChange={(e) => onUpdateConfig({ skipRestDays: e.target.checked })}
+          />
+          启用
+        </label>
+      </section>
+
       {/* Fixed On-Time Days */}
       <section className="panel stack-sm">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
