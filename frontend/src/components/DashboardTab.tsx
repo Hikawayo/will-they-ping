@@ -1,10 +1,17 @@
-import { Trash2 } from "lucide-react";
+import { useState } from "react";
+import { Pencil, Trash2, X } from "lucide-react";
 import { formatPercent, type AntiAnxietyStats } from "../lib/algorithm";
-import type { DailyRecord, UrgencyTag } from "../lib/types";
+import type {
+  DailyRecord,
+  OvertimeStatus,
+  PingLevel,
+  UrgencyTag,
+} from "../lib/types";
 
 interface DashboardTabProps {
   stats: AntiAnxietyStats;
   records: DailyRecord[];
+  onSaveRecord: (record: DailyRecord) => void;
   onTagUrgency: (date: string, urgency: UrgencyTag) => void;
   onDeleteRecord: (date: string) => void;
 }
@@ -21,12 +28,49 @@ const PING_LABEL: Record<DailyRecord["pingLevel"], string> = {
   2: "直拨手机",
 };
 
+const OVERTIME_OPTIONS: { value: OvertimeStatus; label: string }[] = [
+  { value: "on_time", label: "准点下班" },
+  { value: "voluntary", label: "主动加班" },
+  { value: "forced", label: "被迫加班" },
+];
+
+const PING_OPTIONS: { value: PingLevel; label: string }[] = [
+  { value: 0, label: "无人找" },
+  { value: 1, label: "留言 / 软件通话" },
+  { value: 2, label: "直拨个人手机" },
+];
+
 export function DashboardTab({
   stats,
   records,
+  onSaveRecord,
   onTagUrgency,
   onDeleteRecord,
 }: DashboardTabProps) {
+  const [rowActionMode, setRowActionMode] = useState<"delete" | "edit">("delete");
+  const [editingRecord, setEditingRecord] = useState<DailyRecord | null>(null);
+  const [editOvertime, setEditOvertime] = useState<OvertimeStatus>("on_time");
+  const [editPingLevel, setEditPingLevel] = useState<PingLevel>(0);
+  const [editUrgency, setEditUrgency] = useState<UrgencyTag | undefined>(undefined);
+
+  function openEditModal(rec: DailyRecord) {
+    setEditingRecord(rec);
+    setEditOvertime(rec.overtime);
+    setEditPingLevel(rec.pingLevel);
+    setEditUrgency(rec.pingLevel > 0 ? rec.urgency : undefined);
+  }
+
+  function handleSaveEdit() {
+    if (!editingRecord) return;
+    onSaveRecord({
+      date: editingRecord.date,
+      overtime: editOvertime,
+      pingLevel: editPingLevel,
+      ...(editPingLevel > 0 && editUrgency ? { urgency: editUrgency } : {}),
+    });
+    setEditingRecord(null);
+  }
+
   return (
     <div className="stack-md">
       {/* Anti-Anxiety KPIs */}
@@ -77,71 +121,215 @@ export function DashboardTab({
 
       {/* History Records */}
       <section className="panel">
-        <h2 className="section-title">近期记录</h2>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+            marginBottom: 12,
+          }}
+        >
+          <h2 className="section-title" style={{ margin: 0 }}>
+            近期记录
+          </h2>
+          {records.length > 0 && (
+            <button
+              type="button"
+              className={`btn-secondary ${rowActionMode === "edit" ? "active-toggle" : ""}`}
+              style={{ height: 32, padding: "0 10px", fontSize: 13 }}
+              onClick={() =>
+                setRowActionMode((prev) => (prev === "delete" ? "edit" : "delete"))
+              }
+            >
+              {rowActionMode === "delete" ? (
+                <>
+                  <Pencil size={13} />
+                  <span>切换编辑</span>
+                </>
+              ) : (
+                <>
+                  <Trash2 size={13} />
+                  <span>切换删除</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
+
         {records.length === 0 ? (
           <div style={{ color: "var(--ink-muted)", fontSize: 14 }}>暂无打卡记录</div>
         ) : (
-          <div style={{ overflowX: "auto" }}>
-            <table className="list-table">
-              <thead>
-                <tr>
-                  <th>日期</th>
-                  <th>作息</th>
-                  <th>打扰</th>
-                  <th>复盘</th>
-                  <th style={{ width: 44 }} />
-                </tr>
-              </thead>
-              <tbody>
-                {records.slice(0, 30).map((rec) => (
-                  <tr key={rec.date}>
-                    <td className="num">{rec.date}</td>
-                    <td>{OVERTIME_LABEL[rec.overtime]}</td>
-                    <td>{PING_LABEL[rec.pingLevel]}</td>
-                    <td>
-                      {rec.pingLevel === 0 ? (
-                        <span style={{ color: "var(--ink-muted)" }}>—</span>
-                      ) : rec.urgency ? (
-                        <span>{rec.urgency === "urgent" ? "真·十万火急" : "虚惊一场"}</span>
-                      ) : (
-                        <span style={{ display: "inline-flex", gap: 4 }}>
-                          <button
-                            type="button"
-                            className="btn-ghost"
-                            style={{ height: 26, fontSize: 12 }}
-                            onClick={() => onTagUrgency(rec.date, "false_alarm")}
-                          >
-                            虚惊一场
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-ghost"
-                            style={{ height: 26, fontSize: 12 }}
-                            onClick={() => onTagUrgency(rec.date, "urgent")}
-                          >
-                            急事
-                          </button>
-                        </span>
-                      )}
-                    </td>
-                    <td>
+          <table className="list-table records-table">
+            <thead>
+              <tr>
+                <th>日期</th>
+                <th>作息</th>
+                <th>打扰</th>
+                <th>复盘</th>
+                <th style={{ width: 44 }} />
+              </tr>
+            </thead>
+            <tbody>
+              {records.slice(0, 30).map((rec) => (
+                <tr key={rec.date}>
+                  <td className="num col-date">{rec.date}</td>
+                  <td className="col-overtime">{OVERTIME_LABEL[rec.overtime]}</td>
+                  <td className="col-ping">{PING_LABEL[rec.pingLevel]}</td>
+                  <td className="col-urgency">
+                    {rec.pingLevel === 0 ? (
+                      <span style={{ color: "var(--ink-muted)" }}>—</span>
+                    ) : rec.urgency ? (
+                      <span>{rec.urgency === "urgent" ? "真·十万火急" : "虚惊一场"}</span>
+                    ) : (
+                      <span className="urgency-actions">
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          style={{ height: 26, fontSize: 12 }}
+                          onClick={() => onTagUrgency(rec.date, "false_alarm")}
+                        >
+                          虚惊一场
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          style={{ height: 26, fontSize: 12 }}
+                          onClick={() => onTagUrgency(rec.date, "urgent")}
+                        >
+                          急事
+                        </button>
+                      </span>
+                    )}
+                  </td>
+                  <td className="col-action">
+                    {rowActionMode === "delete" ? (
                       <button
                         type="button"
                         className="btn-ghost"
-                        style={{ height: 28, padding: "0 6px" }}
+                        style={{ height: 30, padding: "0 7px" }}
                         onClick={() => onDeleteRecord(rec.date)}
                         aria-label={`删除 ${rec.date}`}
                       >
                         <Trash2 size={14} />
                       </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        style={{ height: 30, padding: "0 7px", color: "var(--brand-ink)" }}
+                        onClick={() => openEditModal(rec)}
+                        aria-label={`编辑 ${rec.date}`}
+                      >
+                        <Pencil size={14} />
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </section>
+
+      {/* Edit Record Modal */}
+      {editingRecord && (
+        <div
+          className="modal-backdrop"
+          onClick={() => setEditingRecord(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="编辑打卡记录"
+        >
+          <div className="modal-card stack-md" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head" style={{ marginBottom: 0 }}>
+              <h2 className="modal-title num">编辑记录 · {editingRecord.date}</h2>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setEditingRecord(null)}
+                aria-label="关闭"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="stack-sm">
+              <span className="field-label">加班状态</span>
+              <div className="choice-group">
+                {OVERTIME_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`choice-btn ${editOvertime === opt.value ? "selected" : ""}`}
+                    onClick={() => setEditOvertime(opt.value)}
+                  >
+                    <span className="choice-title">{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="stack-sm">
+              <span className="field-label">下班后打扰等级</span>
+              <div className="choice-group">
+                {PING_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`choice-btn ${editPingLevel === opt.value ? "selected" : ""}`}
+                    onClick={() => {
+                      setEditPingLevel(opt.value);
+                      if (opt.value === 0) setEditUrgency(undefined);
+                    }}
+                  >
+                    <span className="choice-title">{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {editPingLevel > 0 && (
+              <div className="stack-sm">
+                <span className="field-label">事后复盘（可选）</span>
+                <div className="choice-group two-col">
+                  <button
+                    type="button"
+                    className={`choice-btn ${editUrgency === "false_alarm" ? "selected" : ""}`}
+                    onClick={() =>
+                      setEditUrgency(editUrgency === "false_alarm" ? undefined : "false_alarm")
+                    }
+                  >
+                    <span className="choice-title">虚惊一场</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`choice-btn ${editUrgency === "urgent" ? "selected" : ""}`}
+                    onClick={() =>
+                      setEditUrgency(editUrgency === "urgent" ? undefined : "urgent")
+                    }
+                  >
+                    <span className="choice-title">真·十万火急</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="button" className="btn-cta" style={{ flex: 1 }} onClick={handleSaveEdit}>
+                保存修改
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setEditingRecord(null)}
+              >
+                取消
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

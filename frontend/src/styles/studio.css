@@ -368,6 +368,7 @@ input {
   border-radius: 0px 5px;
   background: var(--brand);
   display: inline-block;
+  flex-shrink: 0;
 }
 
 .primary-nav {
@@ -406,6 +407,7 @@ input {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .icon-btn {
@@ -1122,6 +1124,84 @@ input {
   .heat-val {
     font-size: 15px;
   }
+
+  .brand-wordmark {
+    font-size: 14px;
+    min-width: 0;
+  }
+
+  .brand-wordmark span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Responsive 2-line card layout for history records on mobile (prevents vertical text wrapping) */
+  .records-table thead {
+    display: none;
+  }
+
+  .records-table,
+  .records-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .records-table tbody tr {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas:
+      "date overtime action"
+      "ping urgency action";
+    align-items: center;
+    gap: 6px 10px;
+    padding: 12px 10px;
+    border-bottom: 1px solid color-mix(in srgb, var(--border-ceramic) 65%, transparent);
+  }
+
+  .records-table tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  .records-table tbody td {
+    padding: 0;
+    border-bottom: none;
+  }
+
+  .records-table .col-date {
+    grid-area: date;
+    font-weight: 700;
+    color: var(--ink-deep);
+  }
+
+  .records-table .col-overtime {
+    grid-area: overtime;
+    color: var(--ink);
+  }
+
+  .records-table .col-ping {
+    grid-area: ping;
+    font-size: 13px;
+    color: var(--ink-muted);
+  }
+
+  .records-table .col-urgency {
+    grid-area: urgency;
+    font-size: 13px;
+  }
+
+  .records-table .col-action {
+    grid-area: action;
+    justify-self: end;
+  }
+
+  /* Prevent leaderboard cells from wrapping vertically */
+  .list-table th,
+  .list-table td {
+    padding: 9px 6px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1129,4 +1209,23 @@ input {
   .primary-nav {
     transition: none;
   }
+}
+
+.btn-secondary.active-toggle {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.urgency-actions {
+  display: inline-flex;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.list-table .col-date,
+.list-table .col-overtime,
+.list-table .col-ping,
+.list-table .status-pill {
+  white-space: nowrap;
 }

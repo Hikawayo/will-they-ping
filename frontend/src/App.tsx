@@ -300,7 +300,7 @@ export function App() {
               onClick={() => switchTab("overview")}
             >
               <span className="brand-dot" aria-hidden="true" />
-              will-they-ping
+              <span>今晚有人找我的概率是？</span>
             </button>
 
             <div className="top-actions">
@@ -388,6 +388,7 @@ export function App() {
               <DashboardTab
                 stats={stats}
                 records={payload.records}
+                onSaveRecord={handleSaveRecord}
                 onTagUrgency={handleTagUrgency}
                 onDeleteRecord={handleDeleteRecord}
               />
