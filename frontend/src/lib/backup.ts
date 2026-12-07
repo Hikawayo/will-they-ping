@@ -60,6 +60,10 @@ export function sanitizeUserPayload(raw: unknown): UserPayload {
       fixedOnTimeEnabled: Boolean(rawCfg.fixedOnTimeEnabled),
       fixedOnTimeDays: fixedDays,
       dismissedFixedDayBanner: Boolean(rawCfg.dismissedFixedDayBanner),
+      skipRestDays:
+        typeof rawCfg.skipRestDays === "boolean"
+          ? rawCfg.skipRestDays
+          : DEFAULT_USER_CONFIG.skipRestDays,
       leaderboardEnabled: Boolean(rawCfg.leaderboardEnabled),
       leaderboardNickname:
         typeof rawCfg.leaderboardNickname === "string"

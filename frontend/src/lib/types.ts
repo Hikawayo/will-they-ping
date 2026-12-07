@@ -17,6 +17,8 @@ export interface UserConfig {
   /** ISO weekday numbers: 1 (Mon) .. 7 (Sun) */
   fixedOnTimeDays: number[];
   dismissedFixedDayBanner: boolean;
+  /** Skip weekends and Mainland China statutory holidays (with makeup workdays) */
+  skipRestDays: boolean;
   leaderboardEnabled: boolean;
   leaderboardNickname: string;
 }
@@ -60,6 +62,7 @@ export const DEFAULT_USER_CONFIG: UserConfig = {
   fixedOnTimeEnabled: false,
   fixedOnTimeDays: [],
   dismissedFixedDayBanner: false,
+  skipRestDays: true,
   leaderboardEnabled: false,
   leaderboardNickname: "",
 };

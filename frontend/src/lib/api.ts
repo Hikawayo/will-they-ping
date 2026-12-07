@@ -88,19 +88,6 @@ export interface ServerLeaderboard {
 export const api = {
   health: () => request<HealthResponse>("/health"),
 
-  ssoLogin: async (): Promise<AuthSession> => {
-    const data = await request<{
-      access_token: string;
-      user_id: string;
-      username: string;
-    }>("/auth/sso");
-    return {
-      accessToken: data.access_token,
-      userId: data.user_id,
-      username: data.username,
-    };
-  },
-
   register: async (username: string, password: string, inviteCode: string): Promise<AuthSession> => {
     const data = await request<{
       access_token: string;
