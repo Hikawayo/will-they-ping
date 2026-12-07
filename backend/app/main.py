@@ -5,7 +5,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -95,52 +95,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "status": "ok",
             "invite_required": len(cfg.invite_codes) > 0,
         }
-
-    @app.get("/api/auth/sso", response_model=AuthResponse)
-    def sso_login(request: Request) -> AuthResponse:
-        if not cfg.trusted_proxy_auth:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="未启用代理 SSO",
-            )
-        remote_user = (request.headers.get("Remote-User") or "").strip()
-        if not remote_user:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="未检测到代理登录身份",
-            )
-
-        with db.connection() as conn:
-            row = conn.execute(
-                "SELECT id, username FROM users WHERE username = ?",
-                (remote_user,),
-            ).fetchone()
-            if row:
-                user_id = row["id"]
-                username = row["username"]
-            else:
-                user_id = secrets.token_hex(16)
-                username = remote_user
-                now = _utc_now()
-                pw_hash = hash_password(secrets.token_urlsafe(32))
-                conn.execute(
-                    "INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?)",
-                    (user_id, username, pw_hash, now),
-                )
-                conn.execute(
-                    "INSERT INTO user_data (user_id, is_encrypted, payload, crypto_meta, updated_at) "
-                    "VALUES (?, 0, '{}', NULL, ?)",
-                    (user_id, now),
-                )
-
-        token = create_access_token(
-            user_id=user_id,
-            username=username,
-            secret=cfg.jwt_secret,
-            algorithm=cfg.jwt_algorithm,
-            expire_hours=cfg.jwt_expire_hours,
-        )
-        return AuthResponse(access_token=token, user_id=user_id, username=username)
 
     @app.post("/api/auth/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
     def register(body: RegisterRequest) -> AuthResponse:

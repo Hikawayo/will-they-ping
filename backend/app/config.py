@@ -54,10 +54,6 @@ class Settings:
     frontend_dist: Path = field(
         default_factory=lambda: Path(os.getenv("WTP_FRONTEND_DIST", "./frontend_dist"))
     )
-    trusted_proxy_auth: bool = field(
-        default_factory=lambda: os.getenv("WTP_TRUSTED_PROXY_AUTH", "").strip().lower()
-        in {"1", "true", "yes", "on"}
-    )
 
     def __post_init__(self) -> None:
         if not self.jwt_secret:
