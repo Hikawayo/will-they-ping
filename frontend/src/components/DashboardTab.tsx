@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Pencil, Trash2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Pencil, RotateCcw, Trash2, X } from "lucide-react";
 import { formatPercent, type AntiAnxietyStats } from "../lib/algorithm";
 import type {
   DailyRecord,
@@ -15,6 +15,8 @@ interface DashboardTabProps {
   onTagUrgency: (date: string, urgency: UrgencyTag) => void;
   onDeleteRecord: (date: string) => void;
 }
+
+const PAGE_SIZE = 30;
 
 const OVERTIME_LABEL: Record<DailyRecord["overtime"], string> = {
   on_time: "准点下班",
@@ -48,10 +50,22 @@ export function DashboardTab({
   onDeleteRecord,
 }: DashboardTabProps) {
   const [rowActionMode, setRowActionMode] = useState<"delete" | "edit">("delete");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [deletedUndo, setDeletedUndo] = useState<DailyRecord | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+
   const [editingRecord, setEditingRecord] = useState<DailyRecord | null>(null);
   const [editOvertime, setEditOvertime] = useState<OvertimeStatus>("on_time");
   const [editPingLevel, setEditPingLevel] = useState<PingLevel>(0);
   const [editUrgency, setEditUrgency] = useState<UrgencyTag | undefined>(undefined);
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current !== null) {
+        window.clearTimeout(undoTimerRef.current);
+      }
+    };
+  }, []);
 
   function openEditModal(rec: DailyRecord) {
     setEditingRecord(rec);
@@ -70,6 +84,31 @@ export function DashboardTab({
     });
     setEditingRecord(null);
   }
+
+  function handleDeleteWithUndo(rec: DailyRecord) {
+    onDeleteRecord(rec.date);
+    setDeletedUndo(rec);
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+    }
+    undoTimerRef.current = window.setTimeout(() => {
+      setDeletedUndo(null);
+      undoTimerRef.current = null;
+    }, 5000);
+  }
+
+  function handleUndoDelete() {
+    if (!deletedUndo) return;
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    onSaveRecord(deletedUndo);
+    setDeletedUndo(null);
+  }
+
+  const visibleRecords = records.slice(0, visibleCount);
+  const remainingCount = Math.max(0, records.length - visibleRecords.length);
 
   return (
     <div className="stack-md">
@@ -119,6 +158,30 @@ export function DashboardTab({
         </div>
       </section>
 
+      {/* Undo Banner after Delete */}
+      {deletedUndo && (
+        <div
+          className="notice-ok"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+          }}
+        >
+          <span>已删除 {deletedUndo.date} 的记录</span>
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ height: 30, padding: "0 10px", fontSize: 13 }}
+            onClick={handleUndoDelete}
+          >
+            <RotateCcw size={13} />
+            <span>撤销</span>
+          </button>
+        </div>
+      )}
+
       {/* History Records */}
       <section className="panel">
         <div
@@ -160,75 +223,90 @@ export function DashboardTab({
         {records.length === 0 ? (
           <div style={{ color: "var(--ink-muted)", fontSize: 14 }}>暂无打卡记录</div>
         ) : (
-          <table className="list-table records-table">
-            <thead>
-              <tr>
-                <th>日期</th>
-                <th>作息</th>
-                <th>打扰</th>
-                <th>复盘</th>
-                <th style={{ width: 44 }} />
-              </tr>
-            </thead>
-            <tbody>
-              {records.slice(0, 30).map((rec) => (
-                <tr key={rec.date}>
-                  <td className="num col-date">{rec.date}</td>
-                  <td className="col-overtime">{OVERTIME_LABEL[rec.overtime]}</td>
-                  <td className="col-ping">{PING_LABEL[rec.pingLevel]}</td>
-                  <td className="col-urgency">
-                    {rec.pingLevel === 0 ? (
-                      <span style={{ color: "var(--ink-muted)" }}>—</span>
-                    ) : rec.urgency ? (
-                      <span>{rec.urgency === "urgent" ? "真·十万火急" : "虚惊一场"}</span>
-                    ) : (
-                      <span className="urgency-actions">
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          style={{ height: 26, fontSize: 12 }}
-                          onClick={() => onTagUrgency(rec.date, "false_alarm")}
-                        >
-                          虚惊一场
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          style={{ height: 26, fontSize: 12 }}
-                          onClick={() => onTagUrgency(rec.date, "urgent")}
-                        >
-                          急事
-                        </button>
-                      </span>
-                    )}
-                  </td>
-                  <td className="col-action">
-                    {rowActionMode === "delete" ? (
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        style={{ height: 30, padding: "0 7px" }}
-                        onClick={() => onDeleteRecord(rec.date)}
-                        aria-label={`删除 ${rec.date}`}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        style={{ height: 30, padding: "0 7px", color: "var(--brand-ink)" }}
-                        onClick={() => openEditModal(rec)}
-                        aria-label={`编辑 ${rec.date}`}
-                      >
-                        <Pencil size={14} />
-                      </button>
-                    )}
-                  </td>
+          <>
+            <table className="list-table records-table">
+              <thead>
+                <tr>
+                  <th>日期</th>
+                  <th>作息</th>
+                  <th>打扰</th>
+                  <th>复盘</th>
+                  <th style={{ width: 44 }} />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {visibleRecords.map((rec) => (
+                  <tr key={rec.date}>
+                    <td className="num col-date">{rec.date}</td>
+                    <td className="col-overtime">{OVERTIME_LABEL[rec.overtime]}</td>
+                    <td className="col-ping">{PING_LABEL[rec.pingLevel]}</td>
+                    <td className="col-urgency">
+                      {rec.pingLevel === 0 ? (
+                        <span style={{ color: "var(--ink-muted)" }}>—</span>
+                      ) : rec.urgency ? (
+                        <span>{rec.urgency === "urgent" ? "真·十万火急" : "虚惊一场"}</span>
+                      ) : (
+                        <span className="urgency-actions">
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            style={{ height: 26, fontSize: 12 }}
+                            onClick={() => onTagUrgency(rec.date, "false_alarm")}
+                          >
+                            虚惊一场
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            style={{ height: 26, fontSize: 12 }}
+                            onClick={() => onTagUrgency(rec.date, "urgent")}
+                          >
+                            急事
+                          </button>
+                        </span>
+                      )}
+                    </td>
+                    <td className="col-action">
+                      {rowActionMode === "delete" ? (
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          style={{ height: 30, padding: "0 7px" }}
+                          onClick={() => handleDeleteWithUndo(rec)}
+                          aria-label={`删除 ${rec.date}`}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          style={{ height: 30, padding: "0 7px", color: "var(--brand-ink)" }}
+                          onClick={() => openEditModal(rec)}
+                          aria-label={`编辑 ${rec.date}`}
+                        >
+                          <Pencil size={14} />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {remainingCount > 0 && (
+              <div style={{ display: "flex", justifyContent: "center", marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ height: 34, fontSize: 13 }}
+                  onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+                >
+                  展开更多（还有 {remainingCount} 条）
+                </button>
+              </div>
+            )}
+          </>
         )}
       </section>
 

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Calendar } from "lucide-react";
+import { Calendar } from "lucide-react";
 import {
   formatLocalDate,
   formatPercent,
@@ -64,6 +64,25 @@ export function OverviewTab({
   const [urgency, setUrgency] = useState<UrgencyTag | undefined>(undefined);
   const [justSaved, setJustSaved] = useState("");
 
+  function loadDateIntoForm(targetDate: string) {
+    setDate(targetDate);
+    const existing = records.find((r) => r.date === targetDate);
+    if (existing) {
+      setOvertime(existing.overtime);
+      setPingLevel(existing.pingLevel);
+      setUrgency(existing.pingLevel > 0 ? existing.urgency : undefined);
+    } else {
+      setOvertime("on_time");
+      setPingLevel(0);
+      setUrgency(undefined);
+    }
+  }
+
+  function openFormForDate(targetDate: string) {
+    loadDateIntoForm(targetDate);
+    setShowForm(true);
+  }
+
   function handleQuickPrevWorkdaySafe() {
     onSaveRecord({ date: prevWorkday.date, overtime: "on_time", pingLevel: 0 });
     setJustSaved(`已记录 ${prevWorkday.date} 准点且平安`);
@@ -71,6 +90,7 @@ export function OverviewTab({
   }
 
   function handleSubmitCheckin() {
+    const isUpdate = records.some((r) => r.date === date);
     const rec: DailyRecord = {
       date,
       overtime,
@@ -79,10 +99,12 @@ export function OverviewTab({
     };
     onSaveRecord(rec);
     setShowForm(false);
-    setUrgency(undefined);
-    setJustSaved(`已保存 ${date} 打卡记录`);
+    setJustSaved(isUpdate ? `已更新 ${date} 打卡记录` : `已保存 ${date} 打卡记录`);
     setTimeout(() => setJustSaved(""), 2600);
   }
+
+  const editingExisting = records.some((r) => r.date === date);
+  const hasTodayRecord = records.some((r) => r.date === todayStr);
 
   const pillClass = !todayInfo.isWorkday
     ? "status-pill"
@@ -144,24 +166,21 @@ export function OverviewTab({
             type="button"
             className="btn-cta"
             onClick={() => {
-              setDate(defaultFormDate);
-              setShowForm((prev) => !prev);
+              if (showForm) {
+                setShowForm(false);
+              } else {
+                openFormForDate(defaultFormDate);
+              }
             }}
           >
-            {showForm ? "收起打卡" : "记一笔"}
+            {showForm ? "收起打卡" : todayInfo.isWorkday && hasTodayRecord ? "修改今日记录" : "记一笔"}
           </button>
-          {!hasPrevWorkday && (
-            <button type="button" className="btn-secondary" onClick={handleQuickPrevWorkdaySafe}>
-              <Check size={15} />
-              {isPrevYesterday ? "昨晚准点且平安" : `${prevWorkday.weekdayLabel}准点且平安`}
-            </button>
-          )}
         </div>
       </section>
 
       {justSaved && <div className="notice-ok">{justSaved}</div>}
 
-      {/* 3-second previous-workday quick confirm card (skips weekends & statutory holidays) */}
+      {/* Single 3-second previous-workday quick confirm card */}
       {!hasPrevWorkday && !showForm && (
         <section className="quick-card">
           <span className="quick-card-text">{prevWorkdayLabel}准点下班且平安无事？</span>
@@ -172,10 +191,7 @@ export function OverviewTab({
             <button
               type="button"
               className="btn-ghost"
-              onClick={() => {
-                setDate(prevWorkday.date);
-                setShowForm(true);
-              }}
+              onClick={() => openFormForDate(prevWorkday.date)}
             >
               并非如此
             </button>
@@ -185,7 +201,16 @@ export function OverviewTab({
 
       {/* Pending next-day false-alarm tagging */}
       {untaggedPing && (
-        <section className="panel-tinted" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <section
+          className="panel-tinted"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
           <span style={{ fontSize: 14, fontWeight: 600, color: "var(--ink-deep)" }}>
             回看 {untaggedPing.date} 那次打扰，事后属于：
           </span>
@@ -213,23 +238,44 @@ export function OverviewTab({
         <div className="guide-bar">
           <span>团队有每周固定不加班日？配置后可让预测更贴合实际。</span>
           <div style={{ display: "flex", gap: 6 }}>
-            <button type="button" className="btn-secondary" style={{ height: 32 }} onClick={onOpenSettings}>
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ height: 32 }}
+              onClick={onOpenSettings}
+            >
               前往设置
             </button>
-            <button type="button" className="btn-ghost" style={{ height: 32 }} onClick={onDismissFixedDayBanner}>
+            <button
+              type="button"
+              className="btn-ghost"
+              style={{ height: 32 }}
+              onClick={onDismissFixedDayBanner}
+            >
               暂不需要
             </button>
           </div>
         </div>
       )}
 
-      {/* 3-second Enum Check-in Form (strictly no free-text fields) */}
+      {/* 3-second Enum Check-in Form with automatic pre-fill for existing dates */}
       {showForm && (
         <section className="panel stack-md">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-            <h3 className="section-title" style={{ margin: 0 }}>
-              每日打卡
-            </h3>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <h3 className="section-title" style={{ margin: 0 }}>
+                {editingExisting ? "修改记录" : "每日打卡"}
+              </h3>
+              {editingExisting && <span className="status-pill">已有记录</span>}
+            </div>
             <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
               <Calendar size={14} />
               <input
@@ -238,7 +284,7 @@ export function OverviewTab({
                 style={{ height: 32 }}
                 value={date}
                 max={todayStr}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(e) => loadDateIntoForm(e.target.value)}
               />
             </label>
           </div>
@@ -285,7 +331,9 @@ export function OverviewTab({
                 <button
                   type="button"
                   className={`choice-btn ${urgency === "false_alarm" ? "selected" : ""}`}
-                  onClick={() => setUrgency(urgency === "false_alarm" ? undefined : "false_alarm")}
+                  onClick={() =>
+                    setUrgency(urgency === "false_alarm" ? undefined : "false_alarm")
+                  }
                 >
                   <span className="choice-title">虚惊一场</span>
                 </button>
@@ -302,7 +350,7 @@ export function OverviewTab({
 
           <div style={{ display: "flex", gap: 10 }}>
             <button type="button" className="btn-cta" onClick={handleSubmitCheckin}>
-              保存记录
+              {editingExisting ? "更新记录" : "保存记录"}
             </button>
             <button type="button" className="btn-secondary" onClick={() => setShowForm(false)}>
               取消

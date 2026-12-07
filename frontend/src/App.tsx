@@ -1,22 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BarChart3, Home, Palette, Settings, Trophy } from "lucide-react";
-import { api, loadSavedSession, saveSession, type ServerUserData } from "./lib/api";
+import { api, loadSavedSession, saveSession } from "./lib/api";
 import {
   calculateAntiAnxietyStats,
   calculatePrediction,
   formatLocalDate,
 } from "./lib/algorithm";
 import { sanitizeUserPayload } from "./lib/backup";
-import {
-  createEncryptedEnvelope,
-  decryptEnvelope,
-  encryptWithExistingDek,
-} from "./lib/crypto";
 import { applyStudioTheme, getSavedTheme } from "./lib/themes";
 import {
   createEmptyPayload,
   type AuthSession,
-  type CryptoMeta,
   type DailyRecord,
   type UrgencyTag,
   type UserConfig,
@@ -28,7 +22,6 @@ import { LeaderboardTab } from "./components/LeaderboardTab";
 import { OverviewTab } from "./components/OverviewTab";
 import { SettingsTab } from "./components/SettingsTab";
 import { ThemeModal } from "./components/ThemeModal";
-import { UnlockModal } from "./components/UnlockModal";
 
 type TabId = "overview" | "dashboard" | "leaderboard" | "settings";
 
@@ -52,21 +45,28 @@ function saveLocalGuestPayload(payload: UserPayload): void {
   }
 }
 
+function clearLocalGuestPayload(): void {
+  try {
+    localStorage.removeItem(LOCAL_GUEST_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function App() {
   const [theme, setTheme] = useState<string>(() => getSavedTheme());
   const [showThemeModal, setShowThemeModal] = useState(false);
 
   const [session, setSession] = useState<AuthSession | null>(() => loadSavedSession());
-  const [guestMode, setGuestMode] = useState<boolean>(() => !loadSavedSession() && Boolean(localStorage.getItem(LOCAL_GUEST_KEY)));
+  const [guestMode, setGuestMode] = useState<boolean>(
+    () => !loadSavedSession() && Boolean(localStorage.getItem(LOCAL_GUEST_KEY))
+  );
   const [inviteRequired, setInviteRequired] = useState(false);
 
   const [payload, setPayload] = useState<UserPayload>(() =>
     loadSavedSession() ? createEmptyPayload() : loadLocalGuestPayload()
   );
-  const [isEncrypted, setIsEncrypted] = useState(false);
-  const [lockedServerData, setLockedServerData] = useState<ServerUserData | null>(null);
-  const dekRef = useRef<Uint8Array | null>(null);
-  const cryptoMetaRef = useRef<CryptoMeta | null>(null);
+  const [pendingLocalMerge, setPendingLocalMerge] = useState<DailyRecord[] | null>(null);
 
   const [activeTab, setActiveTab] = useState<TabId>("overview");
   const [leaving, setLeaving] = useState(false);
@@ -85,24 +85,7 @@ export function App() {
       .catch(() => {});
   }, []);
 
-  // Attempt seamless reverse-proxy SSO login if unauthenticated
-  useEffect(() => {
-    if (session || guestMode) return;
-    let cancelled = false;
-    api
-      .ssoLogin()
-      .then((s) => {
-        if (cancelled) return;
-        saveSession(s);
-        setSession(s);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [session, guestMode]);
-
-  // Load user data when authenticated
+  // Load user data when authenticated and detect unmerged local guest records
   useEffect(() => {
     if (!session) return;
     let cancelled = false;
@@ -110,21 +93,24 @@ export function App() {
       .getData(session.accessToken)
       .then((res) => {
         if (cancelled) return;
-        if (res.is_encrypted && res.crypto_meta) {
-          setIsEncrypted(true);
-          setLockedServerData(res);
-          cryptoMetaRef.current = res.crypto_meta;
-        } else {
-          setIsEncrypted(false);
-          setLockedServerData(null);
-          dekRef.current = null;
-          cryptoMetaRef.current = null;
+        let serverPayload = createEmptyPayload();
+        if (!res.is_encrypted && res.payload && res.payload !== "{}") {
           try {
-            const parsed = res.payload && res.payload !== "{}" ? JSON.parse(res.payload) : createEmptyPayload();
-            setPayload(sanitizeUserPayload(parsed));
+            serverPayload = sanitizeUserPayload(JSON.parse(res.payload));
           } catch {
-            setPayload(createEmptyPayload());
+            serverPayload = createEmptyPayload();
           }
+        }
+        setPayload(serverPayload);
+
+        // Offer one-click merge if local guest records exist that are not yet on server
+        const localGuest = loadLocalGuestPayload();
+        if (localGuest.records.length > 0) {
+          const serverDates = new Set(serverPayload.records.map((r) => r.date));
+          const unmerged = localGuest.records.filter((r) => !serverDates.has(r.date));
+          setPendingLocalMerge(unmerged.length > 0 ? unmerged : null);
+        } else {
+          setPendingLocalMerge(null);
         }
       })
       .catch(() => {
@@ -201,22 +187,11 @@ export function App() {
       return;
     }
 
-    const jsonStr = JSON.stringify(next);
-    if (isEncrypted && dekRef.current && cryptoMetaRef.current) {
-      const enc = await encryptWithExistingDek(jsonStr, dekRef.current, cryptoMetaRef.current);
-      cryptoMetaRef.current = enc.cryptoMeta;
-      await api.putData(session.accessToken, {
-        is_encrypted: true,
-        payload: enc.payload,
-        crypto_meta: enc.cryptoMeta,
-      });
-    } else {
-      await api.putData(session.accessToken, {
-        is_encrypted: false,
-        payload: jsonStr,
-        crypto_meta: null,
-      });
-    }
+    await api.putData(session.accessToken, {
+      is_encrypted: false,
+      payload: JSON.stringify(next),
+      crypto_meta: null,
+    });
 
     // Keep opted-in leaderboard score fresh automatically
     if (next.config.leaderboardEnabled && next.config.leaderboardNickname.trim()) {
@@ -229,6 +204,26 @@ export function App() {
         )
         .catch(() => {});
     }
+  }
+
+  function handleMergeLocalRecords() {
+    if (!pendingLocalMerge) return;
+    const byDate = new Map<string, DailyRecord>();
+    for (const rec of pendingLocalMerge) {
+      byDate.set(rec.date, rec);
+    }
+    for (const rec of payload.records) {
+      byDate.set(rec.date, rec);
+    }
+    const merged = Array.from(byDate.values()).sort((a, b) => b.date.localeCompare(a.date));
+    clearLocalGuestPayload();
+    setPendingLocalMerge(null);
+    void persistPayload({ ...payload, records: merged });
+  }
+
+  function handleDismissLocalMerge() {
+    clearLocalGuestPayload();
+    setPendingLocalMerge(null);
   }
 
   function handleSaveRecord(record: DailyRecord) {
@@ -254,53 +249,11 @@ export function App() {
     });
   }
 
-  async function handleUnlock(secret: string, mode: "passphrase" | "recovery_key") {
-    if (!lockedServerData || !lockedServerData.crypto_meta) return;
-    const { plaintextJson, rawDek } = await decryptEnvelope(
-      lockedServerData.payload,
-      lockedServerData.crypto_meta,
-      secret,
-      mode
-    );
-    dekRef.current = rawDek;
-    cryptoMetaRef.current = lockedServerData.crypto_meta;
-    setPayload(sanitizeUserPayload(JSON.parse(plaintextJson)));
-    setLockedServerData(null);
-  }
-
-  async function handleEnablePrivacyMode(passphrase: string, recoveryKey: string) {
-    if (!session) return;
-    const env = await createEncryptedEnvelope(JSON.stringify(payload), passphrase, recoveryKey);
-    await api.putData(session.accessToken, {
-      is_encrypted: true,
-      payload: env.payload,
-      crypto_meta: env.cryptoMeta,
-    });
-    dekRef.current = env.rawDek;
-    cryptoMetaRef.current = env.cryptoMeta;
-    setIsEncrypted(true);
-  }
-
-  async function handleDisablePrivacyMode() {
-    if (!session) return;
-    await api.putData(session.accessToken, {
-      is_encrypted: false,
-      payload: JSON.stringify(payload),
-      crypto_meta: null,
-    });
-    dekRef.current = null;
-    cryptoMetaRef.current = null;
-    setIsEncrypted(false);
-  }
-
   function handleLogout() {
     saveSession(null);
     setSession(null);
     setGuestMode(false);
-    setLockedServerData(null);
-    setIsEncrypted(false);
-    dekRef.current = null;
-    cryptoMetaRef.current = null;
+    setPendingLocalMerge(null);
     setPayload(createEmptyPayload());
   }
 
@@ -387,51 +340,66 @@ export function App() {
             }}
           />
         ) : (
-          <div key={activeTab} className={`view-stage ${leaving ? "leaving" : ""}`}>
-            {activeTab === "overview" && (
-              <OverviewTab
-                records={payload.records}
-                config={payload.config}
-                prediction={prediction}
-                onSaveRecord={handleSaveRecord}
-                onTagUrgency={handleTagUrgency}
-                onDismissFixedDayBanner={() =>
-                  handleUpdateConfig({ dismissedFixedDayBanner: true })
-                }
-                onOpenSettings={() => switchTab("settings")}
-              />
+          <div className="stack-md">
+            {session && pendingLocalMerge && (
+              <div className="quick-card">
+                <span className="quick-card-text">
+                  检测到本机有 {pendingLocalMerge.length} 条试用记录，是否合并到当前账号？
+                </span>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button type="button" className="btn-secondary" onClick={handleMergeLocalRecords}>
+                    一键合并
+                  </button>
+                  <button type="button" className="btn-ghost" onClick={handleDismissLocalMerge}>
+                    忽略
+                  </button>
+                </div>
+              </div>
             )}
-            {activeTab === "dashboard" && (
-              <DashboardTab
-                stats={stats}
-                records={payload.records}
-                onSaveRecord={handleSaveRecord}
-                onTagUrgency={handleTagUrgency}
-                onDeleteRecord={handleDeleteRecord}
-              />
-            )}
-            {activeTab === "leaderboard" && (
-              <LeaderboardTab
-                session={session}
-                config={payload.config}
-                tonightPercent={prediction.tonightPercent}
-                onUpdateConfig={handleUpdateConfig}
-                onRequestLogin={() => setGuestMode(false)}
-              />
-            )}
-            {activeTab === "settings" && (
-              <SettingsTab
-                session={session}
-                payload={payload}
-                isEncrypted={isEncrypted}
-                onUpdateConfig={handleUpdateConfig}
-                onImportPayload={(imported) => void persistPayload(imported)}
-                onEnablePrivacyMode={handleEnablePrivacyMode}
-                onDisablePrivacyMode={handleDisablePrivacyMode}
-                onLogout={handleLogout}
-                onRequestLogin={() => setGuestMode(false)}
-              />
-            )}
+
+            <div key={activeTab} className={`view-stage ${leaving ? "leaving" : ""}`}>
+              {activeTab === "overview" && (
+                <OverviewTab
+                  records={payload.records}
+                  config={payload.config}
+                  prediction={prediction}
+                  onSaveRecord={handleSaveRecord}
+                  onTagUrgency={handleTagUrgency}
+                  onDismissFixedDayBanner={() =>
+                    handleUpdateConfig({ dismissedFixedDayBanner: true })
+                  }
+                  onOpenSettings={() => switchTab("settings")}
+                />
+              )}
+              {activeTab === "dashboard" && (
+                <DashboardTab
+                  stats={stats}
+                  records={payload.records}
+                  onSaveRecord={handleSaveRecord}
+                  onTagUrgency={handleTagUrgency}
+                  onDeleteRecord={handleDeleteRecord}
+                />
+              )}
+              {activeTab === "leaderboard" && (
+                <LeaderboardTab
+                  session={session}
+                  config={payload.config}
+                  tonightPercent={prediction.tonightPercent}
+                  onUpdateConfig={handleUpdateConfig}
+                  onRequestLogin={() => setGuestMode(false)}
+                />
+              )}
+              {activeTab === "settings" && (
+                <SettingsTab
+                  session={session}
+                  payload={payload}
+                  onUpdateConfig={handleUpdateConfig}
+                  onImportPayload={(imported) => void persistPayload(imported)}
+                  onLogout={handleLogout}
+                  onRequestLogin={() => setGuestMode(false)}
+                />
+              )}
+            </div>
           </div>
         )}
       </main>
@@ -445,10 +413,6 @@ export function App() {
           }}
           onClose={() => setShowThemeModal(false)}
         />
-      )}
-
-      {lockedServerData && (
-        <UnlockModal onUnlock={handleUnlock} onLogout={handleLogout} />
       )}
     </div>
   );

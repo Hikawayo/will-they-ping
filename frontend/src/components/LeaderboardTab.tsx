@@ -12,6 +12,17 @@ interface LeaderboardTabProps {
   onRequestLogin: () => void;
 }
 
+function formatRelativeUpdate(isoStr: string): string {
+  const ts = Date.parse(isoStr);
+  if (Number.isNaN(ts)) return "";
+  const diffHours = Math.max(0, (Date.now() - ts) / 3_600_000);
+  if (diffHours < 1) return "刚刚";
+  if (diffHours < 24) return "今天";
+  const days = Math.floor(diffHours / 24);
+  if (days === 1) return "昨天";
+  return `${days}天前`;
+}
+
 export function LeaderboardTab({
   session,
   config,
@@ -25,11 +36,20 @@ export function LeaderboardTab({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  async function fetchBoard() {
+  async function fetchBoard(syncSelfFirst: boolean = false) {
     if (!session) return;
     setLoading(true);
     setError("");
     try {
+      if (syncSelfFirst && config.leaderboardEnabled && config.leaderboardNickname.trim()) {
+        await api
+          .putLeaderboard(
+            session.accessToken,
+            config.leaderboardNickname.trim(),
+            tonightPercent
+          )
+          .catch(() => {});
+      }
       const res = await api.getLeaderboard(session.accessToken);
       setEntries(res.entries);
       if (res.self_nickname && !nickname) {
@@ -43,8 +63,8 @@ export function LeaderboardTab({
   }
 
   useEffect(() => {
-    void fetchBoard();
-  }, [session?.accessToken]);
+    void fetchBoard(true);
+  }, [session?.accessToken, tonightPercent, config.leaderboardEnabled]);
 
   async function handleJoinOrUpdate() {
     if (!session) return;
@@ -58,7 +78,7 @@ export function LeaderboardTab({
     try {
       await api.putLeaderboard(session.accessToken, clean, tonightPercent);
       onUpdateConfig({ leaderboardEnabled: true, leaderboardNickname: clean });
-      await fetchBoard();
+      await fetchBoard(false);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "上报失败");
     } finally {
@@ -73,7 +93,7 @@ export function LeaderboardTab({
     try {
       await api.deleteLeaderboard(session.accessToken);
       onUpdateConfig({ leaderboardEnabled: false });
-      await fetchBoard();
+      await fetchBoard(false);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "退出失败");
     } finally {
@@ -137,7 +157,7 @@ export function LeaderboardTab({
       <section className="panel">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
           <h2 className="section-title" style={{ margin: 0 }}>今夜最安稳榜</h2>
-          <button type="button" className="btn-ghost" onClick={fetchBoard} disabled={loading}>
+          <button type="button" className="btn-ghost" onClick={() => void fetchBoard(true)} disabled={loading}>
             <RefreshCw size={14} />
             刷新
           </button>
@@ -149,15 +169,16 @@ export function LeaderboardTab({
           <table className="list-table">
             <thead>
               <tr>
-                <th style={{ width: 52 }}>排名</th>
+                <th style={{ width: 48 }}>排名</th>
                 <th>昵称</th>
-                <th>今晚概率</th>
+                <th>概率</th>
                 <th>状态</th>
               </tr>
             </thead>
             <tbody>
               {entries.map((entry, idx) => {
                 const label = getStatusLabel(entry.tonight_probability);
+                const rel = formatRelativeUpdate(entry.updated_at);
                 const pillClass =
                   entry.tonight_probability < 10
                     ? "status-pill"
@@ -167,7 +188,14 @@ export function LeaderboardTab({
                 return (
                   <tr key={`${entry.nickname}-${idx}`} className={entry.is_self ? "row-self" : ""}>
                     <td className="num">#{idx + 1}</td>
-                    <td style={{ fontWeight: entry.is_self ? 700 : 400 }}>{entry.nickname}</td>
+                    <td style={{ fontWeight: entry.is_self ? 700 : 400 }}>
+                      <div>{entry.nickname}</div>
+                      {rel && (
+                        <div style={{ fontSize: 11, color: "var(--ink-muted)", fontWeight: 400 }}>
+                          {rel}
+                        </div>
+                      )}
+                    </td>
                     <td className="num" style={{ fontWeight: 700 }}>
                       {formatPercent(entry.tonight_probability)}
                     </td>
