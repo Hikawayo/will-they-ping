@@ -1,0 +1,293 @@
+import { useState } from "react";
+import { Check, Calendar } from "lucide-react";
+import {
+  formatLocalDate,
+  formatPercent,
+  getPreviousDateStr,
+  type PredictionResult,
+} from "../lib/algorithm";
+import type {
+  DailyRecord,
+  OvertimeStatus,
+  PingLevel,
+  UrgencyTag,
+  UserConfig,
+} from "../lib/types";
+
+interface OverviewTabProps {
+  records: DailyRecord[];
+  config: UserConfig;
+  prediction: PredictionResult;
+  onSaveRecord: (record: DailyRecord) => void;
+  onTagUrgency: (date: string, urgency: UrgencyTag) => void;
+  onDismissFixedDayBanner: () => void;
+  onOpenSettings: () => void;
+}
+
+const OVERTIME_OPTIONS: { value: OvertimeStatus; label: string }[] = [
+  { value: "on_time", label: "准点下班" },
+  { value: "voluntary", label: "主动加班" },
+  { value: "forced", label: "被迫加班" },
+];
+
+const PING_OPTIONS: { value: PingLevel; label: string }[] = [
+  { value: 0, label: "无人找" },
+  { value: 1, label: "留言 / 软件通话" },
+  { value: 2, label: "直拨个人手机" },
+];
+
+export function OverviewTab({
+  records,
+  config,
+  prediction,
+  onSaveRecord,
+  onTagUrgency,
+  onDismissFixedDayBanner,
+  onOpenSettings,
+}: OverviewTabProps) {
+  const todayStr = formatLocalDate(new Date());
+  const yesterdayStr = getPreviousDateStr(todayStr);
+
+  const hasYesterday = records.some((r) => r.date === yesterdayStr);
+  const untaggedPing = records.find((r) => r.pingLevel > 0 && !r.urgency);
+
+  const [showForm, setShowForm] = useState(false);
+  const [date, setDate] = useState(todayStr);
+  const [overtime, setOvertime] = useState<OvertimeStatus>("on_time");
+  const [pingLevel, setPingLevel] = useState<PingLevel>(0);
+  const [urgency, setUrgency] = useState<UrgencyTag | undefined>(undefined);
+  const [justSaved, setJustSaved] = useState("");
+
+  function handleQuickYesterdaySafe() {
+    onSaveRecord({ date: yesterdayStr, overtime: "on_time", pingLevel: 0 });
+    setJustSaved(`已记录 ${yesterdayStr} 准点且平安`);
+    setTimeout(() => setJustSaved(""), 2600);
+  }
+
+  function handleSubmitCheckin() {
+    const rec: DailyRecord = {
+      date,
+      overtime,
+      pingLevel,
+      ...(pingLevel > 0 && urgency ? { urgency } : {}),
+    };
+    onSaveRecord(rec);
+    setShowForm(false);
+    setUrgency(undefined);
+    setJustSaved(`已保存 ${date} 打卡记录`);
+    setTimeout(() => setJustSaved(""), 2600);
+  }
+
+  const pillClass =
+    prediction.tonightPercent < 10
+      ? "status-pill"
+      : prediction.tonightPercent <= 30
+        ? "status-pill warn"
+        : "status-pill high";
+
+  const showFixedDayGuide =
+    records.length > 0 && !config.fixedOnTimeEnabled && !config.dismissedFixedDayBanner;
+
+  return (
+    <div className="stack-md">
+      {/* Primary Probability Hero Card (selective asymmetric corner + 2px border) */}
+      <section className="hero-card">
+        <div className="hero-top">
+          <div>
+            <div className="hero-label">
+              今晚有人找我的概率{prediction.isTodayFixedOnTimeDay ? " · 固定准点日" : ""}
+            </div>
+            <div className="hero-prob-row">
+              <span className="hero-prob num">{formatPercent(prediction.tonightPercent)}</span>
+              <span className={pillClass}>{prediction.statusLabel}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="hero-subline num">
+          <span>
+            今晚有人找：<strong>{formatPercent(prediction.tonightPercent)}</strong>
+          </span>
+          <span className="hero-divider">|</span>
+          <span>
+            真正急事概率：
+            <strong>
+              {prediction.urgentPercent !== null ? formatPercent(prediction.urgentPercent) : "待补录"}
+            </strong>
+          </span>
+        </div>
+
+        <div className="hero-actions">
+          <button
+            type="button"
+            className="btn-cta"
+            onClick={() => {
+              setDate(todayStr);
+              setShowForm((prev) => !prev);
+            }}
+          >
+            {showForm ? "收起打卡" : "记一笔"}
+          </button>
+          {!hasYesterday && (
+            <button type="button" className="btn-secondary" onClick={handleQuickYesterdaySafe}>
+              <Check size={15} />
+              昨晚准点且平安
+            </button>
+          )}
+        </div>
+      </section>
+
+      {justSaved && <div className="notice-ok">{justSaved}</div>}
+
+      {/* 3-second next-day quick confirm card */}
+      {!hasYesterday && !showForm && (
+        <section className="quick-card">
+          <span className="quick-card-text">昨晚（{yesterdayStr}）准点下班且平安无事？</span>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button type="button" className="btn-secondary" onClick={handleQuickYesterdaySafe}>
+              一键确认
+            </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => {
+                setDate(yesterdayStr);
+                setShowForm(true);
+              }}
+            >
+              并非如此
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Pending next-day false-alarm tagging */}
+      {untaggedPing && (
+        <section className="panel-tinted" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 14, fontWeight: 600, color: "var(--ink-deep)" }}>
+            回看 {untaggedPing.date} 那次打扰，事后属于：
+          </span>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => onTagUrgency(untaggedPing.date, "false_alarm")}
+            >
+              虚惊一场
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => onTagUrgency(untaggedPing.date, "urgent")}
+            >
+              真·十万火急
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Gentle non-blocking fixed-on-time-day guide */}
+      {showFixedDayGuide && (
+        <div className="guide-bar">
+          <span>团队有每周固定不加班日？配置后可让预测更贴合实际。</span>
+          <div style={{ display: "flex", gap: 6 }}>
+            <button type="button" className="btn-secondary" style={{ height: 32 }} onClick={onOpenSettings}>
+              前往设置
+            </button>
+            <button type="button" className="btn-ghost" style={{ height: 32 }} onClick={onDismissFixedDayBanner}>
+              暂不需要
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 3-second Enum Check-in Form (strictly no free-text fields) */}
+      {showForm && (
+        <section className="panel stack-md">
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+            <h3 className="section-title" style={{ margin: 0 }}>
+              每日打卡
+            </h3>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+              <Calendar size={14} />
+              <input
+                type="date"
+                className="input"
+                style={{ height: 32 }}
+                value={date}
+                max={todayStr}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            </label>
+          </div>
+
+          <div className="stack-sm">
+            <span className="field-label">加班状态</span>
+            <div className="choice-group">
+              {OVERTIME_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`choice-btn ${overtime === opt.value ? "selected" : ""}`}
+                  onClick={() => setOvertime(opt.value)}
+                >
+                  <span className="choice-title">{opt.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="stack-sm">
+            <span className="field-label">下班后打扰等级</span>
+            <div className="choice-group">
+              {PING_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={`choice-btn ${pingLevel === opt.value ? "selected" : ""}`}
+                  onClick={() => {
+                    setPingLevel(opt.value);
+                    if (opt.value === 0) setUrgency(undefined);
+                  }}
+                >
+                  <span className="choice-title">{opt.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {pingLevel > 0 && (
+            <div className="stack-sm">
+              <span className="field-label">事后复盘（可选）</span>
+              <div className="choice-group two-col">
+                <button
+                  type="button"
+                  className={`choice-btn ${urgency === "false_alarm" ? "selected" : ""}`}
+                  onClick={() => setUrgency(urgency === "false_alarm" ? undefined : "false_alarm")}
+                >
+                  <span className="choice-title">虚惊一场</span>
+                </button>
+                <button
+                  type="button"
+                  className={`choice-btn ${urgency === "urgent" ? "selected" : ""}`}
+                  onClick={() => setUrgency(urgency === "urgent" ? undefined : "urgent")}
+                >
+                  <span className="choice-title">真·十万火急</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div style={{ display: "flex", gap: 10 }}>
+            <button type="button" className="btn-cta" onClick={handleSubmitCheckin}>
+              保存记录
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => setShowForm(false)}>
+              取消
+            </button>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
