@@ -122,7 +122,7 @@ export function OverviewTab({
     : todayInfo.kind === "makeup_workday"
       ? "今晚有人找我的概率 · 调休补班"
       : prediction.isTodayFixedOnTimeDay
-        ? "今晚有人找我的概率 · 固定准点日"
+        ? "今晚有人找我的概率 · 固定准点下班日"
         : "今晚有人找我的概率";
 
   const prevWorkdayLabel = isPrevYesterday

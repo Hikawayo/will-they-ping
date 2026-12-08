@@ -138,7 +138,7 @@ export function SettingsTab({
       {/* Fixed On-Time Days */}
       <section className="panel stack-sm">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-          <h2 className="section-title" style={{ margin: 0 }}>固定准点日</h2>
+          <h2 className="section-title" style={{ margin: 0 }}>固定准点下班日</h2>
           <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, cursor: "pointer" }}>
             <input
               type="checkbox"
