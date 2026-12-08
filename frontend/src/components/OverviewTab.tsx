@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Calendar } from "lucide-react";
 import {
   formatLocalDate,
   formatPercent,
@@ -277,7 +276,6 @@ export function OverviewTab({
               {editingExisting && <span className="status-pill">已有记录</span>}
             </div>
             <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
-              <Calendar size={14} />
               <input
                 type="date"
                 className="input"
