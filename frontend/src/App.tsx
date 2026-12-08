@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BarChart3, Home, Palette, Settings, Trophy } from "lucide-react";
-import { api, loadSavedSession, saveSession } from "./lib/api";
+import { api, ApiError, loadSavedSession, saveSession } from "./lib/api";
 import {
   calculateAntiAnxietyStats,
   calculatePrediction,
@@ -62,6 +62,10 @@ export function App() {
     () => !loadSavedSession() && Boolean(localStorage.getItem(LOCAL_GUEST_KEY))
   );
   const [inviteRequired, setInviteRequired] = useState(false);
+  const ssoTriedRef = useRef(false);
+  const [ssoChecking, setSsoChecking] = useState<boolean>(
+    () => !loadSavedSession() && !localStorage.getItem(LOCAL_GUEST_KEY)
+  );
 
   const [payload, setPayload] = useState<UserPayload>(() =>
     loadSavedSession() ? createEmptyPayload() : loadLocalGuestPayload()
@@ -84,6 +88,32 @@ export function App() {
       .then((h) => setInviteRequired(h.invite_required))
       .catch(() => {});
   }, []);
+
+  // Attempt seamless reverse-proxy SSO login if unauthenticated
+  useEffect(() => {
+    if (session || guestMode || ssoTriedRef.current) {
+      setSsoChecking(false);
+      return;
+    }
+    let cancelled = false;
+    setSsoChecking(true);
+    api
+      .ssoLogin()
+      .then((s) => {
+        if (cancelled) return;
+        saveSession(s);
+        setSession(s);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (cancelled) return;
+        ssoTriedRef.current = true;
+        setSsoChecking(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session, guestMode]);
 
   // Load user data when authenticated and detect unmerged local guest records
   useEffect(() => {
@@ -113,8 +143,9 @@ export function App() {
           setPendingLocalMerge(null);
         }
       })
-      .catch(() => {
-        if (!cancelled) {
+      .catch((err) => {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 401) {
           saveSession(null);
           setSession(null);
         }
@@ -250,6 +281,7 @@ export function App() {
   }
 
   function handleLogout() {
+    ssoTriedRef.current = true;
     saveSession(null);
     setSession(null);
     setGuestMode(false);
@@ -327,18 +359,20 @@ export function App() {
 
       <main className="main-content">
         {!showApp ? (
-          <AuthView
-            inviteRequired={inviteRequired}
-            onAuthenticated={(s) => {
-              saveSession(s);
-              setSession(s);
-              setGuestMode(false);
-            }}
-            onContinueLocal={() => {
-              setGuestMode(true);
-              setPayload(loadLocalGuestPayload());
-            }}
-          />
+          ssoChecking ? null : (
+            <AuthView
+              inviteRequired={inviteRequired}
+              onAuthenticated={(s) => {
+                saveSession(s);
+                setSession(s);
+                setGuestMode(false);
+              }}
+              onContinueLocal={() => {
+                setGuestMode(true);
+                setPayload(loadLocalGuestPayload());
+              }}
+            />
+          )
         ) : (
           <div className="stack-md">
             {session && pendingLocalMerge && (
