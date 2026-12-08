@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BarChart3, Home, Palette, Settings, Trophy } from "lucide-react";
+import { ArrowLeft, BarChart3, Home, Palette, Settings, Trophy } from "lucide-react";
 import { api, ApiError, loadSavedSession, saveSession } from "./lib/api";
 import {
   calculateAntiAnxietyStats,
@@ -335,14 +335,25 @@ export function App() {
       <header className="site-header">
         <div className="header-inner">
           <div className={`top-bar ${navHidden ? "nav-hidden" : ""}`}>
-            <button
-              type="button"
-              className="brand-wordmark"
-              onClick={() => switchTab("overview")}
-            >
-              <span className="brand-dot" aria-hidden="true" />
-              <span>今晚有人找我的概率是？</span>
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+              <a
+                className="icon-btn"
+                href="https://hikawayo.site/"
+                aria-label="返回导航页"
+                style={{ textDecoration: "none", flexShrink: 0 }}
+              >
+                <ArrowLeft size={15} />
+                <span>导航</span>
+              </a>
+              <button
+                type="button"
+                className="brand-wordmark"
+                onClick={() => switchTab("overview")}
+              >
+                <span className="brand-dot" aria-hidden="true" />
+                <span>今晚有人找我的概率是？</span>
+              </button>
+            </div>
 
             <div className="top-actions">
               <button
