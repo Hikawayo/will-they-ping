@@ -4,11 +4,19 @@ import type { AuthSession } from "../lib/types";
 
 interface AuthViewProps {
   inviteRequired: boolean;
+  ssoEnabled?: boolean;
+  ssoLoginUrl?: string;
   onAuthenticated: (session: AuthSession) => void;
   onContinueLocal: () => void;
 }
 
-export function AuthView({ inviteRequired, onAuthenticated, onContinueLocal }: AuthViewProps) {
+export function AuthView({
+  inviteRequired,
+  ssoEnabled = false,
+  ssoLoginUrl = "",
+  onAuthenticated,
+  onContinueLocal,
+}: AuthViewProps) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -31,6 +39,34 @@ export function AuthView({ inviteRequired, onAuthenticated, onContinueLocal }: A
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (ssoEnabled) {
+    return (
+      <div style={{ maxWidth: 420, margin: "28px auto 0" }}>
+        <div className="hero-card stack-md">
+          <button
+            type="button"
+            className="btn-cta"
+            onClick={() => {
+              if (ssoLoginUrl) {
+                window.location.assign(ssoLoginUrl);
+              } else {
+                window.location.reload();
+              }
+            }}
+          >
+            前往统一登录
+          </button>
+
+          <div style={{ display: "flex", justifyContent: "center" }}>
+            <button type="button" className="btn-ghost" onClick={onContinueLocal}>
+              仅在本地浏览器使用
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (

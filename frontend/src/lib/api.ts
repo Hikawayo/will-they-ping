@@ -69,6 +69,9 @@ async function request<T>(
 export interface HealthResponse {
   status: string;
   invite_required: boolean;
+  sso_enabled?: boolean;
+  sso_login_url?: string;
+  sso_app?: string;
 }
 
 export interface ServerUserData {
@@ -93,7 +96,7 @@ export const api = {
       access_token: string;
       user_id: string;
       username: string;
-    }>("/auth/sso");
+    }>("/auth/sso", { credentials: "same-origin" });
     return {
       accessToken: data.access_token,
       userId: data.user_id,

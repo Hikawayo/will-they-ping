@@ -53,6 +53,25 @@ function clearLocalGuestPayload(): void {
   }
 }
 
+function buildSsoLoginUrl(configuredUrl: string, appName: string): string {
+  try {
+    if (typeof window === "undefined") return "";
+    const params = new URLSearchParams({ next: window.location.href });
+    if (appName) params.set("app", appName);
+    if (configuredUrl) {
+      const sep = configuredUrl.includes("?") ? "&" : "?";
+      return `${configuredUrl}${sep}${params.toString()}`;
+    }
+    const host = window.location.hostname;
+    if (host === "127.0.0.1" || host === "localhost") return "";
+    const isHttps = window.location.protocol === "https:";
+    const centre = isHttps ? `https://${host}:8445` : `http://${host}`;
+    return `${centre}/auth/login?${params.toString()}`;
+  } catch {
+    return "";
+  }
+}
+
 export function App() {
   const [theme, setTheme] = useState<string>(() => getSavedTheme());
   const [showThemeModal, setShowThemeModal] = useState(false);
@@ -62,6 +81,10 @@ export function App() {
     () => !loadSavedSession() && Boolean(localStorage.getItem(LOCAL_GUEST_KEY))
   );
   const [inviteRequired, setInviteRequired] = useState(false);
+  const [healthLoaded, setHealthLoaded] = useState(false);
+  const [ssoEnabled, setSsoEnabled] = useState(false);
+  const [ssoLoginBaseUrl, setSsoLoginBaseUrl] = useState("");
+  const [ssoApp, setSsoApp] = useState("");
   const ssoTriedRef = useRef(false);
   const [ssoChecking, setSsoChecking] = useState<boolean>(
     () => !loadSavedSession() && !localStorage.getItem(LOCAL_GUEST_KEY)
@@ -81,17 +104,27 @@ export function App() {
     applyStudioTheme(theme);
   }, [theme]);
 
-  // Check server health & invite code policy
+  // Check server health, invite policy & unified SSO mode
   useEffect(() => {
     api
       .health()
-      .then((h) => setInviteRequired(h.invite_required))
-      .catch(() => {});
+      .then((h) => {
+        setInviteRequired(h.invite_required);
+        setSsoEnabled(Boolean(h.sso_enabled));
+        setSsoLoginBaseUrl(h.sso_login_url || "");
+        setSsoApp(h.sso_app || "");
+      })
+      .catch(() => {})
+      .finally(() => {
+        setHealthLoaded(true);
+      });
   }, []);
 
-  // Attempt seamless reverse-proxy SSO login if unauthenticated
+  // Attempt seamless unified SSO login (shared sso cookie or Remote-User),
+  // and redirect to the unified login page if unauthenticated in SSO mode
   useEffect(() => {
-    if (session || guestMode || ssoTriedRef.current) {
+    if (!healthLoaded) return;
+    if (session || guestMode || !ssoEnabled || ssoTriedRef.current) {
       setSsoChecking(false);
       return;
     }
@@ -103,17 +136,23 @@ export function App() {
         if (cancelled) return;
         saveSession(s);
         setSession(s);
+        ssoTriedRef.current = true;
+        setSsoChecking(false);
       })
-      .catch(() => {})
-      .finally(() => {
+      .catch(() => {
         if (cancelled) return;
         ssoTriedRef.current = true;
+        const loginUrl = buildSsoLoginUrl(ssoLoginBaseUrl, ssoApp);
+        if (loginUrl) {
+          window.location.assign(loginUrl);
+          return;
+        }
         setSsoChecking(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [session, guestMode]);
+  }, [healthLoaded, session, guestMode, ssoEnabled, ssoLoginBaseUrl, ssoApp]);
 
   // Load user data when authenticated and detect unmerged local guest records
   useEffect(() => {
@@ -362,6 +401,8 @@ export function App() {
           ssoChecking ? null : (
             <AuthView
               inviteRequired={inviteRequired}
+              ssoEnabled={ssoEnabled}
+              ssoLoginUrl={buildSsoLoginUrl(ssoLoginBaseUrl, ssoApp)}
               onAuthenticated={(s) => {
                 saveSession(s);
                 setSession(s);
@@ -426,6 +467,7 @@ export function App() {
               {activeTab === "settings" && (
                 <SettingsTab
                   session={session}
+                  ssoEnabled={ssoEnabled}
                   payload={payload}
                   onUpdateConfig={handleUpdateConfig}
                   onImportPayload={(imported) => void persistPayload(imported)}

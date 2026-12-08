@@ -9,12 +9,21 @@ from app.config import Settings
 from app.main import create_app
 
 
-def _make_client(tmp_path: Path, invite_codes: list[str] | None = None) -> TestClient:
+def _make_client(
+    tmp_path: Path,
+    invite_codes: list[str] | None = None,
+    *,
+    trusted_proxy_auth: bool = False,
+    sso_secret: str = "",
+) -> TestClient:
     settings = Settings(
         db_path=tmp_path / "test.db",
         jwt_secret="test-secret-key-for-unit-tests-only-1234567890",
         invite_codes=invite_codes or [],
         cors_origins=["http://localhost:5173"],
+        trusted_proxy_auth=trusted_proxy_auth,
+        sso_secret=sso_secret,
+        sso_secret_file=tmp_path / "missing_sso_secret",
     )
     return TestClient(create_app(settings))
 
@@ -24,7 +33,13 @@ def test_health_and_invite_code_enforcement(tmp_path: Path) -> None:
 
     health = client.get("/api/health")
     assert health.status_code == 200
-    assert health.json() == {"status": "ok", "invite_required": True}
+    assert health.json() == {
+        "status": "ok",
+        "invite_required": True,
+        "sso_enabled": False,
+        "sso_login_url": "",
+        "sso_app": "",
+    }
 
     bad = client.post(
         "/api/auth/register",
@@ -125,3 +140,36 @@ def test_leaderboard_ordering_and_opt_out(tmp_path: Path) -> None:
     after = client.get("/api/leaderboard", headers=h1).json()
     assert after["self_enrolled"] is False
     assert len(after["entries"]) == 1
+
+
+def test_unified_sso_cookie_and_proxy_login(tmp_path: Path) -> None:
+    from app.sso import SSO_COOKIE_NAME, sign_sso_token
+
+    secret = "shared-sso-secret-for-tests-1234567890"
+    client = _make_client(tmp_path, sso_secret=secret, trusted_proxy_auth=True)
+
+    health = client.get("/api/health")
+    assert health.status_code == 200
+    assert health.json()["sso_enabled"] is True
+
+    # Unauthenticated request returns 401
+    assert client.get("/api/auth/sso").status_code == 401
+
+    # Tampered or expired sso cookie is rejected
+    expired = sign_sso_token("alice@example.com", secret.encode("utf-8"), ttl=-10)
+    assert client.get("/api/auth/sso", cookies={SSO_COOKIE_NAME: expired}).status_code == 401
+    assert client.get("/api/auth/sso", cookies={SSO_COOKIE_NAME: "bad.token"}).status_code == 401
+
+    # Valid shared sso cookie logs in seamlessly
+    valid = sign_sso_token("Alice@Example.com", secret.encode("utf-8"), name="Alice")
+    res = client.get("/api/auth/sso", cookies={SSO_COOKIE_NAME: valid})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["username"] == "alice@example.com"
+    assert body["access_token"]
+
+    # Remote-User fallback maps to the same user (case-insensitive)
+    res2 = client.get("/api/auth/sso", headers={"Remote-User": "Alice@Example.com"})
+    assert res2.status_code == 200
+    assert res2.json()["user_id"] == body["user_id"]
+

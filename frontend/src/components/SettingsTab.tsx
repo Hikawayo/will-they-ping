@@ -6,6 +6,7 @@ import type { AuthSession, UserConfig, UserPayload } from "../lib/types";
 
 interface SettingsTabProps {
   session: AuthSession | null;
+  ssoEnabled?: boolean;
   payload: UserPayload;
   onUpdateConfig: (patch: Partial<UserConfig>) => void;
   onImportPayload: (imported: UserPayload) => void;
@@ -25,6 +26,7 @@ const WEEKDAYS = [
 
 export function SettingsTab({
   session,
+  ssoEnabled = false,
   payload,
   onUpdateConfig,
   onImportPayload,
@@ -211,20 +213,22 @@ export function SettingsTab({
         >
           <span style={{ fontSize: 14, fontWeight: 600 }}>当前账号：{session.username}</span>
           <div style={{ display: "flex", gap: 8 }}>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => {
-                setPwError("");
-                setCurrentPw("");
-                setNewPw("");
-                setConfirmPw("");
-                setShowPwModal(true);
-              }}
-            >
-              <KeyRound size={15} />
-              修改密码
-            </button>
+            {!ssoEnabled && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setPwError("");
+                  setCurrentPw("");
+                  setNewPw("");
+                  setConfirmPw("");
+                  setShowPwModal(true);
+                }}
+              >
+                <KeyRound size={15} />
+                修改密码
+              </button>
+            )}
             <button type="button" className="btn-secondary btn-danger" onClick={onLogout}>
               <LogOut size={15} />
               退出登录

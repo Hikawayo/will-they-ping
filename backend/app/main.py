@@ -19,6 +19,7 @@ from app.auth import (
 )
 from app.config import Settings, load_settings
 from app.database import Database
+from app.sso import SSO_COOKIE_NAME, verify_sso_token
 from app.schemas import (
     AuthResponse,
     ChangePasswordRequest,
@@ -94,33 +95,47 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {
             "status": "ok",
             "invite_required": len(cfg.invite_codes) > 0,
+            "sso_enabled": cfg.sso_enabled,
+            "sso_login_url": cfg.sso_login_url,
+            "sso_app": cfg.sso_app,
         }
 
     @app.get("/api/auth/sso", response_model=AuthResponse)
     def sso_login(request: Request) -> AuthResponse:
-        if not cfg.trusted_proxy_auth:
+        if not cfg.sso_enabled:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="未启用代理 SSO",
+                detail="未启用统一登录 SSO",
             )
-        remote_user = (request.headers.get("Remote-User") or "").strip()
-        if not remote_user:
+
+        sso_username = ""
+        sso_secret = cfg.resolved_sso_secret()
+        if sso_secret is not None:
+            identity = verify_sso_token(request.cookies.get(SSO_COOKIE_NAME), sso_secret)
+            if identity:
+                sso_username = identity["email"]
+
+        if not sso_username and cfg.trusted_proxy_auth:
+            sso_username = (request.headers.get("Remote-User") or "").strip()
+
+        if not sso_username:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="未检测到代理登录身份",
+                detail="未检测到统一登录状态",
             )
 
         with db.connection() as conn:
             row = conn.execute(
-                "SELECT id, username FROM users WHERE username = ?",
-                (remote_user,),
+                "SELECT id, username FROM users "
+                "WHERE username = ? OR LOWER(username) = LOWER(?) LIMIT 1",
+                (sso_username, sso_username),
             ).fetchone()
             if row:
                 user_id = row["id"]
                 username = row["username"]
             else:
                 user_id = secrets.token_hex(16)
-                username = remote_user
+                username = sso_username
                 now = _utc_now()
                 pw_hash = hash_password(secrets.token_urlsafe(32))
                 conn.execute(

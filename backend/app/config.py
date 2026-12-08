@@ -58,10 +58,40 @@ class Settings:
         default_factory=lambda: os.getenv("WTP_TRUSTED_PROXY_AUTH", "").strip().lower()
         in {"1", "true", "yes", "on"}
     )
+    sso_secret: str = field(
+        default_factory=lambda: (
+            os.getenv("SSO_SECRET") or os.getenv("WTP_SSO_SECRET") or ""
+        ).strip()
+    )
+    sso_secret_file: Path = field(
+        default_factory=lambda: Path(os.getenv("WTP_SSO_SECRET_FILE", "/srv/.sso_secret"))
+    )
+    sso_login_url: str = field(
+        default_factory=lambda: os.getenv("WTP_SSO_LOGIN_URL", "").strip()
+    )
+    sso_app: str = field(
+        default_factory=lambda: os.getenv("WTP_SSO_APP", "").strip()
+    )
 
     def __post_init__(self) -> None:
         if not self.jwt_secret:
             self.jwt_secret = _load_or_create_secret(self.db_path)
+
+    def resolved_sso_secret(self) -> bytes | None:
+        if self.sso_secret:
+            return self.sso_secret.encode("utf-8")
+        try:
+            if self.sso_secret_file.is_file():
+                data = self.sso_secret_file.read_bytes().strip()
+                if data:
+                    return data
+        except OSError:
+            pass
+        return None
+
+    @property
+    def sso_enabled(self) -> bool:
+        return self.trusted_proxy_auth or self.resolved_sso_secret() is not None
 
 
 def load_settings() -> Settings:
