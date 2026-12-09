@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Calendar } from "lucide-react";
+import { Calendar, Check, Share2 } from "lucide-react";
 import {
   formatPercent,
   getEffectiveTodayStr,
@@ -14,6 +14,35 @@ import type {
   UrgencyTag,
   UserConfig,
 } from "../lib/types";
+
+const SHARE_SITE_URL = "https://ping.hikawayo.site/";
+
+async function copyToClipboard(text: string): Promise<boolean> {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to legacy textarea fallback for restricted mobile WebViews
+    }
+  }
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.top = "-9999px";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.select();
+    textarea.setSelectionRange(0, text.length);
+    const copied = document.execCommand("copy");
+    document.body.removeChild(textarea);
+    return copied;
+  } catch {
+    return false;
+  }
+}
 
 interface OverviewTabProps {
   records: DailyRecord[];
@@ -63,6 +92,7 @@ export function OverviewTab({
   const [pingLevel, setPingLevel] = useState<PingLevel>(0);
   const [urgency, setUrgency] = useState<UrgencyTag | undefined>(undefined);
   const [justSaved, setJustSaved] = useState("");
+  const [copiedShare, setCopiedShare] = useState(false);
 
   function loadDateIntoForm(targetDate: string) {
     setDate(targetDate);
@@ -101,6 +131,18 @@ export function OverviewTab({
     setShowForm(false);
     setJustSaved(isUpdate ? `已更新 ${date} 打卡记录` : `已保存 ${date} 打卡记录`);
     setTimeout(() => setJustSaved(""), 2600);
+  }
+
+  async function handleShare() {
+    const text = `今晚有人找我的概率是：\n${formatPercent(prediction.tonightPercent)}\n${SHARE_SITE_URL}`;
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      setCopiedShare(true);
+      setTimeout(() => setCopiedShare(false), 2200);
+    } else {
+      setJustSaved("复制失败，请手动复制页面链接");
+      setTimeout(() => setJustSaved(""), 2600);
+    }
   }
 
   const editingExisting = records.some((r) => r.date === date);
@@ -174,6 +216,14 @@ export function OverviewTab({
             }}
           >
             {showForm ? "收起打卡" : todayInfo.isWorkday && hasTodayRecord ? "修改今日记录" : "记一笔"}
+          </button>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => void handleShare()}
+          >
+            {copiedShare ? <Check size={15} /> : <Share2 size={15} />}
+            <span>{copiedShare ? "已复制" : "分享"}</span>
           </button>
         </div>
       </section>
