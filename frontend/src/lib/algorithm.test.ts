@@ -2,11 +2,21 @@ import { describe, expect, it } from "vitest";
 import {
   calculateAntiAnxietyStats,
   calculatePrediction,
+  getEffectiveTodayStr,
   getStatusLabel,
 } from "./algorithm";
 import type { DailyRecord } from "./types";
 
 describe("will-they-ping probability algorithm", () => {
+  it("treats 00:00-03:59 as the previous calendar day and rolls over at 04:00", () => {
+    expect(getEffectiveTodayStr(new Date(2026, 11, 10, 0, 10, 0))).toBe("2026-12-09");
+    expect(getEffectiveTodayStr(new Date(2026, 11, 10, 3, 59, 59))).toBe("2026-12-09");
+    expect(getEffectiveTodayStr(new Date(2026, 11, 10, 4, 0, 0))).toBe("2026-12-10");
+    expect(getEffectiveTodayStr(new Date(2026, 11, 10, 23, 59, 0))).toBe("2026-12-10");
+    // Year boundary
+    expect(getEffectiveTodayStr(new Date(2027, 0, 1, 2, 30, 0))).toBe("2026-12-31");
+  });
+
   it("matches initial prior state (0 records) on normal vs fixed on-time day", () => {
     // 2026-12-07 is Monday (weekday 1)
     const normal = calculatePrediction(

@@ -7,6 +7,9 @@ const FIXED_DAY_TODAY_MULTIPLIER = 0.65;
 const MIN_PROB = 0.01;
 const MAX_PROB = 0.99;
 
+/** Local hour (0-23) when a new tracking day begins. Before 04:00 counts as the previous day. */
+export const DAY_CUTOFF_HOUR = 4;
+
 export interface PredictionResult {
   /** Base probability before today's fixed-on-time-day adjustment (0..1) */
   baseProbability: number;
@@ -56,6 +59,19 @@ export function formatLocalDate(date: Date): string {
   const m = String(date.getMonth() + 1).padStart(2, "0");
   const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+}
+
+/**
+ * Effective business date string (local YYYY-MM-DD) with a daily rollover cutoff hour.
+ * Before `cutoffHour` (default 04:00), timestamps are treated as the previous calendar day
+ * so late-night check-ins after midnight don't accidentally log onto the next day.
+ */
+export function getEffectiveTodayStr(
+  now: Date = new Date(),
+  cutoffHour: number = DAY_CUTOFF_HOUR
+): string {
+  const shifted = new Date(now.getTime() - cutoffHour * 3_600_000);
+  return formatLocalDate(shifted);
 }
 
 /**
@@ -141,7 +157,7 @@ export function formatPercent(value: number): string {
 export function calculatePrediction(
   records: DailyRecord[],
   config: Pick<UserConfig, "fixedOnTimeEnabled" | "fixedOnTimeDays">,
-  todayStr: string = formatLocalDate(new Date())
+  todayStr: string = getEffectiveTodayStr()
 ): PredictionResult {
   let weightedScoreSum = 0;
   let weightSum = 0;

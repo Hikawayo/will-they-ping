@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, BarChart3, Home, Palette, Settings, Trophy } from "lucide-react";
-import { api, ApiError, loadSavedSession, saveSession } from "./lib/api";
+import { useEffect, useMemo, useState } from "react";
+import { BarChart3, Home, Palette, Settings, Trophy } from "lucide-react";
+import { api, loadSavedSession, saveSession } from "./lib/api";
 import {
   calculateAntiAnxietyStats,
   calculatePrediction,
-  formatLocalDate,
+  getEffectiveTodayStr,
 } from "./lib/algorithm";
 import { sanitizeUserPayload } from "./lib/backup";
 import { applyStudioTheme, getSavedTheme } from "./lib/themes";
@@ -53,25 +53,6 @@ function clearLocalGuestPayload(): void {
   }
 }
 
-function buildSsoLoginUrl(configuredUrl: string, appName: string): string {
-  try {
-    if (typeof window === "undefined") return "";
-    const params = new URLSearchParams({ next: window.location.href });
-    if (appName) params.set("app", appName);
-    if (configuredUrl) {
-      const sep = configuredUrl.includes("?") ? "&" : "?";
-      return `${configuredUrl}${sep}${params.toString()}`;
-    }
-    const host = window.location.hostname;
-    if (host === "127.0.0.1" || host === "localhost") return "";
-    const isHttps = window.location.protocol === "https:";
-    const centre = isHttps ? `https://${host}:8445` : `http://${host}`;
-    return `${centre}/auth/login?${params.toString()}`;
-  } catch {
-    return "";
-  }
-}
-
 export function App() {
   const [theme, setTheme] = useState<string>(() => getSavedTheme());
   const [showThemeModal, setShowThemeModal] = useState(false);
@@ -81,14 +62,6 @@ export function App() {
     () => !loadSavedSession() && Boolean(localStorage.getItem(LOCAL_GUEST_KEY))
   );
   const [inviteRequired, setInviteRequired] = useState(false);
-  const [healthLoaded, setHealthLoaded] = useState(false);
-  const [ssoEnabled, setSsoEnabled] = useState(false);
-  const [ssoLoginBaseUrl, setSsoLoginBaseUrl] = useState("");
-  const [ssoApp, setSsoApp] = useState("");
-  const ssoTriedRef = useRef(false);
-  const [ssoChecking, setSsoChecking] = useState<boolean>(
-    () => !loadSavedSession() && !localStorage.getItem(LOCAL_GUEST_KEY)
-  );
 
   const [payload, setPayload] = useState<UserPayload>(() =>
     loadSavedSession() ? createEmptyPayload() : loadLocalGuestPayload()
@@ -104,55 +77,13 @@ export function App() {
     applyStudioTheme(theme);
   }, [theme]);
 
-  // Check server health, invite policy & unified SSO mode
+  // Check server health & invite code policy
   useEffect(() => {
     api
       .health()
-      .then((h) => {
-        setInviteRequired(h.invite_required);
-        setSsoEnabled(Boolean(h.sso_enabled));
-        setSsoLoginBaseUrl(h.sso_login_url || "");
-        setSsoApp(h.sso_app || "");
-      })
-      .catch(() => {})
-      .finally(() => {
-        setHealthLoaded(true);
-      });
+      .then((h) => setInviteRequired(h.invite_required))
+      .catch(() => {});
   }, []);
-
-  // Attempt seamless unified SSO login (shared sso cookie or Remote-User),
-  // and redirect to the unified login page if unauthenticated in SSO mode
-  useEffect(() => {
-    if (!healthLoaded) return;
-    if (session || guestMode || !ssoEnabled || ssoTriedRef.current) {
-      setSsoChecking(false);
-      return;
-    }
-    let cancelled = false;
-    setSsoChecking(true);
-    api
-      .ssoLogin()
-      .then((s) => {
-        if (cancelled) return;
-        saveSession(s);
-        setSession(s);
-        ssoTriedRef.current = true;
-        setSsoChecking(false);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        ssoTriedRef.current = true;
-        const loginUrl = buildSsoLoginUrl(ssoLoginBaseUrl, ssoApp);
-        if (loginUrl) {
-          window.location.assign(loginUrl);
-          return;
-        }
-        setSsoChecking(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [healthLoaded, session, guestMode, ssoEnabled, ssoLoginBaseUrl, ssoApp]);
 
   // Load user data when authenticated and detect unmerged local guest records
   useEffect(() => {
@@ -182,9 +113,8 @@ export function App() {
           setPendingLocalMerge(null);
         }
       })
-      .catch((err) => {
-        if (cancelled) return;
-        if (err instanceof ApiError && err.status === 401) {
+      .catch(() => {
+        if (!cancelled) {
           saveSession(null);
           setSession(null);
         }
@@ -232,7 +162,7 @@ export function App() {
     };
   }, []);
 
-  const todayStr = formatLocalDate(new Date());
+  const todayStr = getEffectiveTodayStr();
   const prediction = useMemo(
     () => calculatePrediction(payload.records, payload.config, todayStr),
     [payload.records, payload.config, todayStr]
@@ -265,7 +195,7 @@ export function App() {
 
     // Keep opted-in leaderboard score fresh automatically
     if (next.config.leaderboardEnabled && next.config.leaderboardNickname.trim()) {
-      const updatedPred = calculatePrediction(next.records, next.config, formatLocalDate(new Date()));
+      const updatedPred = calculatePrediction(next.records, next.config, getEffectiveTodayStr());
       api
         .putLeaderboard(
           session.accessToken,
@@ -320,7 +250,6 @@ export function App() {
   }
 
   function handleLogout() {
-    ssoTriedRef.current = true;
     saveSession(null);
     setSession(null);
     setGuestMode(false);
@@ -335,25 +264,14 @@ export function App() {
       <header className="site-header">
         <div className="header-inner">
           <div className={`top-bar ${navHidden ? "nav-hidden" : ""}`}>
-            <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
-              <a
-                className="icon-btn"
-                href="https://hikawayo.site/"
-                aria-label="返回导航页"
-                style={{ textDecoration: "none", flexShrink: 0 }}
-              >
-                <ArrowLeft size={15} />
-                <span>导航</span>
-              </a>
-              <button
-                type="button"
-                className="brand-wordmark"
-                onClick={() => switchTab("overview")}
-              >
-                <span className="brand-dot" aria-hidden="true" />
-                <span>今晚有人找我的概率是？</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              className="brand-wordmark"
+              onClick={() => switchTab("overview")}
+            >
+              <span className="brand-dot" aria-hidden="true" />
+              <span>今晚有人找我的概率是？</span>
+            </button>
 
             <div className="top-actions">
               <button
@@ -409,22 +327,18 @@ export function App() {
 
       <main className="main-content">
         {!showApp ? (
-          ssoChecking ? null : (
-            <AuthView
-              inviteRequired={inviteRequired}
-              ssoEnabled={ssoEnabled}
-              ssoLoginUrl={buildSsoLoginUrl(ssoLoginBaseUrl, ssoApp)}
-              onAuthenticated={(s) => {
-                saveSession(s);
-                setSession(s);
-                setGuestMode(false);
-              }}
-              onContinueLocal={() => {
-                setGuestMode(true);
-                setPayload(loadLocalGuestPayload());
-              }}
-            />
-          )
+          <AuthView
+            inviteRequired={inviteRequired}
+            onAuthenticated={(s) => {
+              saveSession(s);
+              setSession(s);
+              setGuestMode(false);
+            }}
+            onContinueLocal={() => {
+              setGuestMode(true);
+              setPayload(loadLocalGuestPayload());
+            }}
+          />
         ) : (
           <div className="stack-md">
             {session && pendingLocalMerge && (
@@ -478,7 +392,6 @@ export function App() {
               {activeTab === "settings" && (
                 <SettingsTab
                   session={session}
-                  ssoEnabled={ssoEnabled}
                   payload={payload}
                   onUpdateConfig={handleUpdateConfig}
                   onImportPayload={(imported) => void persistPayload(imported)}

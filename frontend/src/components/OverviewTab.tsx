@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { Calendar } from "lucide-react";
 import {
-  formatLocalDate,
   formatPercent,
+  getEffectiveTodayStr,
   getPreviousDateStr,
   type PredictionResult,
 } from "../lib/algorithm";
@@ -45,7 +46,7 @@ export function OverviewTab({
   onDismissFixedDayBanner,
   onOpenSettings,
 }: OverviewTabProps) {
-  const todayStr = formatLocalDate(new Date());
+  const todayStr = getEffectiveTodayStr();
   const yesterdayStr = getPreviousDateStr(todayStr);
 
   const todayInfo = getDayInfo(todayStr, config.skipRestDays);
@@ -121,7 +122,7 @@ export function OverviewTab({
     : todayInfo.kind === "makeup_workday"
       ? "今晚有人找我的概率 · 调休补班"
       : prediction.isTodayFixedOnTimeDay
-        ? "今晚有人找我的概率 · 固定准点下班日"
+        ? "今晚有人找我的概率 · 固定准点日"
         : "今晚有人找我的概率";
 
   const prevWorkdayLabel = isPrevYesterday
@@ -276,6 +277,7 @@ export function OverviewTab({
               {editingExisting && <span className="status-pill">已有记录</span>}
             </div>
             <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
+              <Calendar size={14} />
               <input
                 type="date"
                 className="input"
