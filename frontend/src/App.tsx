@@ -62,6 +62,9 @@ export function App() {
     () => !loadSavedSession() && Boolean(localStorage.getItem(LOCAL_GUEST_KEY))
   );
   const [inviteRequired, setInviteRequired] = useState(false);
+  const [ssoEnabled, setSsoEnabled] = useState(false);
+  const [ssoLoginUrl, setSsoLoginUrl] = useState("");
+  const [authChecking, setAuthChecking] = useState(true);
 
   const [payload, setPayload] = useState<UserPayload>(() =>
     loadSavedSession() ? createEmptyPayload() : loadLocalGuestPayload()
@@ -77,12 +80,49 @@ export function App() {
     applyStudioTheme(theme);
   }, [theme]);
 
-  // Check server health & invite code policy
+  // Check server health, invite policy, and synchronize SSO session if enabled
   useEffect(() => {
-    api
-      .health()
-      .then((h) => setInviteRequired(h.invite_required))
-      .catch(() => {});
+    let cancelled = false;
+    async function bootstrapAuth() {
+      try {
+        const h = await api.health();
+        if (cancelled) return;
+        setInviteRequired(h.invite_required);
+        const isSso = Boolean(h.sso_enabled);
+        setSsoEnabled(isSso);
+        if (h.sso_login_url) {
+          try {
+            const url = new URL(h.sso_login_url, window.location.origin);
+            if (h.sso_app) url.searchParams.set("app", h.sso_app);
+            url.searchParams.set("next", window.location.href);
+            setSsoLoginUrl(url.toString());
+          } catch {
+            setSsoLoginUrl(h.sso_login_url);
+          }
+        }
+        if (isSso) {
+          try {
+            const s = await api.ssoLogin();
+            if (cancelled) return;
+            saveSession(s);
+            setSession(s);
+            setGuestMode(false);
+          } catch {
+            if (cancelled) return;
+            saveSession(null);
+            setSession(null);
+          }
+        }
+      } catch {
+        // ignore health check errors
+      } finally {
+        if (!cancelled) setAuthChecking(false);
+      }
+    }
+    void bootstrapAuth();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Load user data when authenticated and detect unmerged local guest records
@@ -327,18 +367,26 @@ export function App() {
 
       <main className="main-content">
         {!showApp ? (
-          <AuthView
-            inviteRequired={inviteRequired}
-            onAuthenticated={(s) => {
-              saveSession(s);
-              setSession(s);
-              setGuestMode(false);
-            }}
-            onContinueLocal={() => {
-              setGuestMode(true);
-              setPayload(loadLocalGuestPayload());
-            }}
-          />
+          authChecking ? (
+            <div style={{ maxWidth: 420, margin: "48px auto 0", textAlign: "center", color: "var(--text-muted)" }}>
+              正在验证登录状态…
+            </div>
+          ) : (
+            <AuthView
+              inviteRequired={inviteRequired}
+              ssoEnabled={ssoEnabled}
+              ssoLoginUrl={ssoLoginUrl}
+              onAuthenticated={(s) => {
+                saveSession(s);
+                setSession(s);
+                setGuestMode(false);
+              }}
+              onContinueLocal={() => {
+                setGuestMode(true);
+                setPayload(loadLocalGuestPayload());
+              }}
+            />
+          )
         ) : (
           <div className="stack-md">
             {session && pendingLocalMerge && (
@@ -392,6 +440,7 @@ export function App() {
               {activeTab === "settings" && (
                 <SettingsTab
                   session={session}
+                  ssoEnabled={ssoEnabled}
                   payload={payload}
                   onUpdateConfig={handleUpdateConfig}
                   onImportPayload={(imported) => void persistPayload(imported)}
